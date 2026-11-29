@@ -27,6 +27,12 @@ namespace MissionPlanner
     public class MAVLinkInterface : MAVLink, IDisposable, IMAVLinkInterface, IMAVLinkInterfaceLogRead
     {
         private static readonly ILog log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
+
+        /// <summary>
+        /// Max seconds to spend on the MAVFTP parameter file download before falling back
+        /// to the standard parameter list request.
+        /// </summary>
+        private const int MAVFTP_PARAM_TIMEOUT_SECONDS = 20;
         private ICommsSerial _baseStream;
 
         public ICommsSerial BaseStream
@@ -1908,6 +1914,10 @@ Mission Planner waits for 2 valid heartbeat packets before connecting
                             // always try to get defualts, AP will send orginal format if not avalable
                             "@PARAM/param.pck?withdefaults=1", cancel, true, 110);
                     });
+                    // Hard deadline for the MAVFTP download. If the transfer stalls, cancel it and
+                    // fall back to the standard PARAM_REQUEST_LIST path instead of leaving the
+                    // progress overlay up indefinitely.
+                    var mavftpDeadline = DateTime.Now.AddSeconds(MAVFTP_PARAM_TIMEOUT_SECONDS);
                     while (!paramfileTask.IsCompleted)
                     {
                         if (frmProgressReporter != null)
@@ -1917,6 +1927,15 @@ Mission Planner waits for 2 valid heartbeat packets before connecting
                                 frmProgressReporter.doWorkArgs.CancelAcknowledged = true;
                                 return MAVlist[sysid, compid].param;
                             }
+
+                        if (DateTime.Now > mavftpDeadline)
+                        {
+                            log.WarnFormat("MAVFTP param download timed out after {0}s, falling back to PARAM_REQUEST_LIST",
+                                MAVFTP_PARAM_TIMEOUT_SECONDS);
+                            cancel.Cancel();
+                            UnSubscribeToPacketType(sub2);
+                            return await getParamListAsync(sysid, compid);
+                        }
 
                         await Task.Delay(10).ConfigureAwait(false);
                     }

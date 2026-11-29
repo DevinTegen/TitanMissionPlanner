@@ -316,6 +316,12 @@ namespace MissionPlanner.GCSViews.ConfigurationView
                 }
             }
 
+            // Confirm the write so the user knows it reached the flight controller
+            if (error == 0 && temp.Count > 0)
+            {
+                CustomMessageBox.Show($"Wrote {temp.Count} parameter(s) to the flight controller.", "Parameters Written");
+            }
+
             //Check if reboot is required
             if (reboot)
             {
